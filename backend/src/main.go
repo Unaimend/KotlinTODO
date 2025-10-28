@@ -1,4 +1,5 @@
 package main
+
 // JWT adapted from https://medium.com/@cheickzida/golang-implementing-jwt-token-authentication-bba9bfd84d60
 import (
 	"database/sql"
@@ -65,8 +66,25 @@ func main() {
 	}
 	defer db.Close()
 
+	// Enable foreign key enforcement
+	_, err = db.Exec("PRAGMA foreign_keys = ON;")
+	if err != nil {
+		log.Fatalf("failed to enable foreign keys: %v", err)
+	}
+
+	// Optionally verify it worked
+	var fkStatus int
+	db.QueryRow("PRAGMA foreign_keys;").Scan(&fkStatus)
+	log.Printf("Foreign keys enabled: %v", fkStatus == 1)
+
 	// Example: Create a table
-	sqlStmt := `CREATE TABLE IF NOT EXISTS users (id INTEGER NOT NULL PRIMARY KEY, username TEXT UNIQUE, is_admin BOOLEAN, hash VARCHAR(60) );`
+	sqlStmt := `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, username TEXT UNIQUE, is_admin BOOLEAN, hash VARCHAR(60) );`
+	_, err = db.Exec(sqlStmt)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	sqlStmt = `CREATE TABLE IF NOT EXISTS todo_items (id INTEGER PRIMARY KEY, title TEXT, description TEXT, created_by INTEGER NOT NULL, FOREIGN KEY (created_by) REFERENCES users(id));`
 	_, err = db.Exec(sqlStmt)
 	if err != nil {
 		log.Fatal(err)
@@ -103,9 +121,11 @@ func main() {
 	app := &App{secretKey: jwt_key, db: db}
 
 	prt := http.HandlerFunc(handleProtected)
+	insert := http.HandlerFunc(app.handleInsert)
 	router.HandleFunc("/signup", app.SignUpHandler)
 	router.HandleFunc("/login", app.LoginHandler)
 	router.Handle("/protected", app.Protected(prt))
+	router.Handle("/insert", app.Protected(insert))
 
 	fmt.Println("Starting the server")
 	err = http.ListenAndServe(":8080", router)

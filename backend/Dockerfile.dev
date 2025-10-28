@@ -14,7 +14,7 @@ COPY ./backend/go.mod ./backend/go.sum ./
 # RUN go mod tidy
 RUN go mod download
 
-RUN apt-get update && apt-get install -y bash && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y bash sqlite3 && rm -rf /var/lib/apt/lists/*
 
 
 # Expose port

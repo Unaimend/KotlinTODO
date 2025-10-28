@@ -1,4 +1,5 @@
 package main
+
 import (
 	"database/sql"
 	"encoding/json"
@@ -42,7 +43,7 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	// 1. Generate a secure hash of the password
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
-		log.Print("failed to hash password: %w", err)
+		log.Printf("failed to hash password: %w", err)
 		return
 	}
 
@@ -54,15 +55,13 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	_, err = app.db.Exec(sqlStmt, username, false, hashedPassword)
 	if err != nil {
 		// This is a critical step; a duplicate key error usually means the user already exists.
-		log.Print("failed to insert user %w: %w", username, err)
+		log.Printf("failed to insert user %w: %w", username, err)
 		return
 	}
 
-	log.Println("✅ User %w was created", username)
+	log.Printf("✅ User %s was created", username)
 	return
 }
-
-
 
 func (app *App) createToken(username string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -190,3 +189,42 @@ func handleProtected(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Welcome to the protected API!")
 }
 
+func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
+	type TodoItem struct {
+		Title      string `json:title`
+		Description string `json:description`
+		Username   string `json:"username"`
+	}
+
+	var item TodoItem
+	var user_id int
+	// Decode the JSON request body into the Credentials struct
+	err := json.NewDecoder(r.Body).Decode(&item)
+	if err != nil {
+		http.Error(w, "Invalid request payload", http.StatusBadRequest)
+		return
+	}
+
+	fmt.Printf("%+v\n", item)
+	
+	err = app.db.QueryRow(`SELECT id FROM users where username = ?`, item.Username).Scan(&user_id)
+
+	if err != nil {
+		log.Print("Tried to get user id for user %w with error %w", item.Username, err)
+	}
+
+	// 2. Define the SQL INSERT statement
+	// Assuming your users table has a column for 'is_admin' or 'role'
+	sqlStmt := `INSERT INTO todo_items (title, description, created_by) VALUES (?, ?, ?)`
+
+	// 3. Execute the statement with the hashed password
+	_, err = app.db.Exec(sqlStmt, item.Title, item.Description, user_id)
+	if err != nil {
+		// This is a critical step; a duplicate key error usually means the user already exists.
+		log.Print("Failed to insert message user %w: %w", item.Title, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, "Inserted item")
+}
