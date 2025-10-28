@@ -8,8 +8,8 @@ LOGIN_URL = "http://localhost:8443/login"
 PROTECTED_URL = "http://localhost:8443/protected"
 
 # Match the Go server's hardcoded credentials
-TEST_USER = "Chek"
-TEST_PASS = "123456"
+TEST_USER = "peter"
+TEST_PASS = "12345"
 
 def get_access_token(username, password):
     """Logs in and retrieves the raw token string from the response body."""

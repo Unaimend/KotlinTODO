@@ -1,15 +1,44 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
+	_ "github.com/mattn/go-sqlite3" // Import the driver
+	"golang.org/x/crypto/bcrypt"
 	"log"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 )
+
+// You would typically use a library like "golang.org/x/crypto/bcrypt"
+// for secure hashing.
+
+func createInitialAdmin(db *sql.DB, username, password string) error {
+	// 1. Generate a secure hash of the password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	// 2. Define the SQL INSERT statement
+	// Assuming your users table has a column for 'is_admin' or 'role'
+	sqlStmt := `INSERT INTO users (username, is_admin, hash) VALUES (?, ?, ?)`
+
+	// 3. Execute the statement with the hashed password
+	_, err = db.Exec(sqlStmt, username, true, hashedPassword)
+	if err != nil {
+		// This is a critical step; a duplicate key error usually means the user already exists.
+		return fmt.Errorf("failed to insert initial admin: %w", err)
+	}
+
+	log.Println("✅ Initial admin user created.")
+	return nil
+}
 
 type User struct {
 	// Note the `json:"..."` tags. These are crucial!
@@ -28,6 +57,7 @@ type User struct {
 type App struct {
 	//DB *sql.DB
 	secretKey string
+	db        *sql.DB
 }
 
 func (app *App) createToken(username string) (string, error) {
@@ -71,20 +101,56 @@ func (app *App) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&u)
 	fmt.Printf("The user request value %v", u)
 	// TODO Fix with hashed passwords
-	if u.Username == "Chek" && u.Password == "123456" {
-		tokenString, err := app.createToken(u.Username)
-		if err != nil {
-			w.WriteHeader(http.StatusInternalServerError)
-			fmt.Fprint(w, "No username found: %v", err)
+
+	sqlStmt := `SELECT id, username, is_admin, hash  FROM users WHERE username = ?`
+
+	// 2. Query the single row for the user.
+	var userID string
+	var username string
+	var storedHash string
+	var isAdmin bool
+
+	row := app.db.QueryRow(sqlStmt, u.Username)
+	err := row.Scan(&userID, &username, &isAdmin, &storedHash)
+
+	if err == sql.ErrNoRows {
+		// User not found
+		log.Printf("invalid username or password")
+		return
+	}
+	if err != nil {
+		log.Printf("database query error: %w", err)
+		return
+	}
+	log.Printf("Returned value %v %v %v %v", userID, username, storedHash, isAdmin)
+	// 2. COMPARE the user's provided password against the retrieved hash.
+	// bcrypt handles the unhashing of the stored hash, extracts the salt,
+	// applies it to the input password, and compares the resulting hash.
+	err = bcrypt.CompareHashAndPassword([]byte(storedHash), []byte(u.Password))
+
+	if err != nil {
+		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
+			// Password mismatch
+			log.Printf("Login failed: Password mismatch for user '%s'.", username)
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "Invalid credentials")
 			return
 		}
-		w.WriteHeader(http.StatusOK)
-		fmt.Fprint(w, tokenString)
-		return
-	} else {
+		// Other bcrypt error (e.g., hash is corrupted)
+		log.Print("password comparison error: %w", err)
 		w.WriteHeader(http.StatusUnauthorized)
 		fmt.Fprint(w, "Invalid credentials")
+		return
 	}
+
+	tokenString, err := app.createToken(u.Username)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "No username found: %v", err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, tokenString)
 }
 
 func (app *App) Protected(next http.Handler) http.Handler {
@@ -116,10 +182,9 @@ func (app *App) Protected(next http.Handler) http.Handler {
 	})
 }
 
-func  handleProtected(w http.ResponseWriter, r *http.Request) {
+func handleProtected(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "Welcome to the protected API!")
 }
-
 
 func main() {
 	fmt.Println("Hello World")
@@ -130,17 +195,58 @@ func main() {
 		log.Fatal("SECRET_KEY env variable not set")
 	}
 
+	// Open a connection. If the file doesn't exist, it will be created.
+	db, err := sql.Open("sqlite3", "./mydatabase.db")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
+	// Example: Create a table
+	sqlStmt := `CREATE TABLE IF NOT EXISTS users (id INTEGER NOT NULL PRIMARY KEY, username TEXTgUNIQUE, is_admin BOOLEAN, hash VARCHAR(60) );`
+	_, err = db.Exec(sqlStmt)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// 2. Check if any admin users exist
+	var count int
+	err = db.QueryRow("SELECT COUNT(*) FROM users WHERE is_admin = ?", true).Scan(&count)
+	if err != nil {
+		log.Fatal("Failed to check admin count:", err)
+	}
+
+	// 3. Create admin if none exist
+	if count == 0 {
+		log.Println("No admin found. Creating initial admin...")
+
+		// **IMPORTANT:** Use a secure method to get the credentials.
+		// DO NOT hardcode them in production. Use environment variables.
+		defaultAdminUser, adminNamePresent := os.LookupEnv("ADMIN_USER")
+		defaultAdminPass, adminPassPresent := os.LookupEnv("ADMIN_PASS")
+
+		if !(adminNamePresent && adminPassPresent) {
+			log.Fatal("ADMIN_USER or ADMIN_PASS env variable not set")
+		}
+
+		err = createInitialAdmin(db, defaultAdminUser, defaultAdminPass)
+		if err != nil {
+			log.Fatal("Error creating initial admin:", err)
+		}
+	} else {
+		log.Println("Admin user already exists. Skipping creation.")
+	}
+
 	router := http.NewServeMux()
 
-	app := &App{secretKey: jwt_key}
-
+	app := &App{secretKey: jwt_key, db: db}
 
 	prt := http.HandlerFunc(handleProtected)
 	router.HandleFunc("/login", app.LoginHandler)
 	router.Handle("/protected", app.Protected(prt))
 
 	fmt.Println("Starting the server")
-	err := http.ListenAndServe("localhost:8443", router)
+	err = http.ListenAndServe("localhost:8443", router)
 	if err != nil {
 		fmt.Println("Could not start the server", err)
 	}
