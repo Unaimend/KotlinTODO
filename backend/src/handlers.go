@@ -49,6 +49,7 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		log.Printf("failed to hash password: %w", err)
+		// TODO Write a response
 		return
 	}
 
@@ -61,10 +62,12 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// This is a critical step; a duplicate key error usually means the user already exists.
 		log.Printf("failed to insert user %w: %w", username, err)
+		// TODO Write a response
 		return
 	}
 
 	log.Printf("✅ User %s was created", username)
+	// TODO Write a response
 	return
 }
 
