@@ -112,7 +112,6 @@ func (app *App) Protected(next http.Handler) http.Handler {
 			return
 		}
 
-		fmt.Fprint(w, "Welcome to the the protected area")
 		next.ServeHTTP(w, r)
 	})
 }
