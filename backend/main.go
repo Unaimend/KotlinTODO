@@ -40,6 +40,49 @@ func createInitialAdmin(db *sql.DB, username, password string) error {
 	return nil
 }
 
+func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
+	type Credentials struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+
+	var creds Credentials
+
+	// Decode the JSON request body into the Credentials struct
+	err := json.NewDecoder(r.Body).Decode(&creds)
+	if err != nil {
+		http.Error(w, "Invalid request payload", http.StatusBadRequest)
+		return
+	}
+
+	// Now you have the username and password
+	username := creds.Username
+	password := creds.Password
+
+	//func (app *App) SignUpHandler(username, password string) error {
+	// 1. Generate a secure hash of the password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		log.Print("failed to hash password: %w", err)
+		return
+	}
+
+	// 2. Define the SQL INSERT statement
+	// Assuming your users table has a column for 'is_admin' or 'role'
+	sqlStmt := `INSERT INTO users (username, is_admin, hash) VALUES (?, ?, ?)`
+
+	// 3. Execute the statement with the hashed password
+	_, err = app.db.Exec(sqlStmt, username, false, hashedPassword)
+	if err != nil {
+		// This is a critical step; a duplicate key error usually means the user already exists.
+		log.Print("failed to insert user %v: %w", username, err)
+		return
+	}
+
+	log.Println("✅ User %v was created")
+	return
+}
+
 type User struct {
 	// Note the `json:"..."` tags. These are crucial!
 	// They tell the `encoding/json` package which JSON field
@@ -242,6 +285,7 @@ func main() {
 	app := &App{secretKey: jwt_key, db: db}
 
 	prt := http.HandlerFunc(handleProtected)
+	router.HandleFunc("/signup", app.SignUpHandler)
 	router.HandleFunc("/login", app.LoginHandler)
 	router.Handle("/protected", app.Protected(prt))
 

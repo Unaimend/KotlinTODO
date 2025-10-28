@@ -7,13 +7,11 @@ import sys
 LOGIN_URL = "http://localhost:8443/login"
 PROTECTED_URL = "http://localhost:8443/protected"
 
-# Match the Go server's hardcoded credentials
-TEST_USER = "peter"
-TEST_PASS = "12345"
+# Hardcoded credentials are removed, as we will use command-line arguments
 
 def get_access_token(username, password):
     """Logs in and retrieves the raw token string from the response body."""
-    print(f"🔑 STEP 1: Attempting to log in to {LOGIN_URL}...")
+    print(f"🔑 STEP 1: Attempting to log in user '{username}' to {LOGIN_URL}...")
     
     login_payload = {
         "username": username,
@@ -94,6 +92,19 @@ def access_protected_resource(token):
         print(f"❌ ERROR: Protected request failed. Details: {e}")
 
 if __name__ == "__main__":
+    # Check if correct number of arguments are passed (script name + username + password)
+    if len(sys.argv) != 3:
+        print("Usage: python your_script_name.py <username> <password>")
+        print(f"Example: python {sys.argv[0]} peter 12345")
+        sys.exit(1)
+        
+    # Assign command-line arguments to variables
+    # sys.argv[0] is the script name
+    # sys.argv[1] is the first argument (username)
+    # sys.argv[2] is the second argument (password)
+    TEST_USER = sys.argv[1]
+    TEST_PASS = sys.argv[2]
+    
     # --- Workflow Execution ---
     auth_token = get_access_token(TEST_USER, TEST_PASS)
     access_protected_resource(auth_token)
