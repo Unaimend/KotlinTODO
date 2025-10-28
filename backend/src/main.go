@@ -122,10 +122,12 @@ func main() {
 
 	prt := http.HandlerFunc(handleProtected)
 	insert := http.HandlerFunc(app.handleInsert)
+	list := http.HandlerFunc(app.handleList)
 	router.HandleFunc("/signup", app.SignUpHandler)
 	router.HandleFunc("/login", app.LoginHandler)
 	router.Handle("/protected", app.Protected(prt))
 	router.Handle("/insert", app.Protected(insert))
+	router.Handle("/list", app.Protected(list))
 
 	fmt.Println("Starting the server")
 	err = http.ListenAndServe(":8080", router)

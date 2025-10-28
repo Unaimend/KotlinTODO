@@ -21,8 +21,13 @@ type App struct {
 	db        *sql.DB
 }
 
+type TodoItem struct {
+	Title       string `json:title`
+	Description string `json:description`
+}
 
 type contextKey string
+
 const userContextKey contextKey = "username"
 
 func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
@@ -168,7 +173,6 @@ func (app *App) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, tokenString)
 }
 
-
 func (app *App) Protected(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -193,7 +197,7 @@ func (app *App) Protected(next http.Handler) http.Handler {
 			fmt.Fprint(w, "Invalid token")
 			return
 		}
-		
+
 		// 1. Extract the claims from the verified token
 		claims, ok := token.Claims.(jwt.MapClaims)
 		if !ok {
@@ -201,7 +205,7 @@ func (app *App) Protected(next http.Handler) http.Handler {
 			fmt.Fprint(w, "Failed to parse token claims")
 			return
 		}
-		
+
 		// 2. Safely retrieve the username claim
 		username, ok := claims["username"].(string)
 		if !ok {
@@ -210,11 +214,10 @@ func (app *App) Protected(next http.Handler) http.Handler {
 			return
 		}
 
-		
 		// 3. Store the trusted username in the request context
 		ctx := r.Context()
 		ctx = context.WithValue(ctx, userContextKey, username)
-		
+
 		// 4. Call the next handler with the modified request
 		next.ServeHTTP(w, r.WithContext(ctx))
 
@@ -226,10 +229,6 @@ func handleProtected(w http.ResponseWriter, r *http.Request) {
 }
 
 func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
-	type TodoItem struct {
-		Title      string `json:title`
-		Description string `json:description`
-	}
 
 	var item TodoItem
 	var user_id int
@@ -237,13 +236,12 @@ func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	username, ok := ctx.Value(userContextKey).(string)
 	if !ok {
-		// This guards against a middleware failure or a request hitting this 
+		// This guards against a middleware failure or a request hitting this
 		// handler without going through the protected middleware.
 		w.WriteHeader(http.StatusInternalServerError)
 		fmt.Fprint(w, "Error: User identity not found in request context.")
 		return
 	}
-
 
 	// Decode the JSON request body into the Credentials struct
 	err := json.NewDecoder(r.Body).Decode(&item)
@@ -254,7 +252,7 @@ func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fmt.Printf("%+v\n", item)
-	
+
 	err = app.db.QueryRow(`SELECT id FROM users where username = ?`, username).Scan(&user_id)
 
 	if err != nil {
@@ -280,4 +278,64 @@ func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
 
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprint(w, "Inserted item")
+}
+
+func (app *App) handleList(w http.ResponseWriter, r *http.Request) {
+	var user_id int
+
+	ctx := r.Context()
+	var todoItems []TodoItem // Assuming you have a struct to hold the data
+	var throwAway1 int
+	var throwAway2 int
+	username, ok := ctx.Value(userContextKey).(string)
+	if !ok {
+		// This guards against a middleware failure or a request hitting this
+		// handler without going through the protected middleware.
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "Error: User identity not found in request context.")
+		return
+	}
+
+	err := app.db.QueryRow(`SELECT id FROM users where username = ?`, username).Scan(&user_id)
+
+	if err != nil {
+		// Handle case where username exists in JWT but not in DB (shouldn't happen)
+		log.Printf("Failed to get user ID for user '%s': %v", username, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "User lookup error.")
+		return
+	}
+	sqlStmt := `SELECT * FROM todo_items WHERE created_by = ?`
+
+	// 3. Execute the statement with the hashed password
+	rows, err := app.db.Query(sqlStmt, user_id)
+	defer rows.Close()
+	if err != nil {
+		log.Printf("Failed to get items for user %v: %v", user_id, err)
+		fmt.Fprint(w, "Could not get items")
+		return
+	}
+
+	for rows.Next() {
+		var item TodoItem // Create a new struct for each row
+		// Scan the values from the current row into the struct fields
+		err = rows.Scan(&throwAway1, &item.Title, &item.Description, &throwAway2)
+		if err != nil {
+			log.Printf("Failed to scan row: %v", err)
+			return 
+		}
+		todoItems = append(todoItems, item)
+	}
+  // 5. Check for any error that occurred during the iteration
+  if err = rows.Err(); err != nil {
+      // Handle error (e.g., log it and return)
+			log.Printf("Failed to scan rows")
+      return 
+  }
+	jsonData, err := json.Marshal(todoItems)
+	if err != nil {
+		log.Fatalf("Error marshaling to JSON: %v", err)
+	}
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, string(jsonData))
 }
