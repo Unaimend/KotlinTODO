@@ -21,6 +21,7 @@ COPY ../.env  /app
 # Run any required initialization or dependencies installation (optional)
 #RUN go mod tidy
 RUN go mod download
+EXPOSE 8080
 # Define the default command to run
 CMD ["go", "run", "./src/"]
 
