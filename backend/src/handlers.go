@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,10 @@ type App struct {
 	db        *sql.DB
 }
 
+
+type contextKey string
+const userContextKey contextKey = "username"
+
 func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	type Credentials struct {
 		Username string `json:"username"`
@@ -31,7 +36,7 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	// Decode the JSON request body into the Credentials struct
 	err := json.NewDecoder(r.Body).Decode(&creds)
 	if err != nil {
-		http.Error(w, "Invalid request payload", http.StatusBadRequest)
+		http.Error(w, "Invalid request payload 1", http.StatusBadRequest)
 		return
 	}
 
@@ -87,10 +92,12 @@ func (app *App) verifyToken(tokenString string) (*jwt.Token, error) {
 	})
 
 	if err != nil {
+		log.Printf("Error parsing token: %v", err)
 		return nil, err
 	}
 
 	if !token.Valid {
+		log.Printf("Error parsing token: %v", err)
 		return nil, fmt.Errorf("invalid token")
 	}
 
@@ -156,6 +163,7 @@ func (app *App) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, tokenString)
 }
 
+
 func (app *App) Protected(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -174,14 +182,37 @@ func (app *App) Protected(next http.Handler) http.Handler {
 		}
 		tokenString = tokenString[len(bearerPrefix):]
 
-		_, err := app.verifyToken(tokenString)
+		token, err := app.verifyToken(tokenString)
 		if err != nil {
 			w.WriteHeader(http.StatusUnauthorized)
 			fmt.Fprint(w, "Invalid token")
 			return
 		}
+		
+		// 1. Extract the claims from the verified token
+		claims, ok := token.Claims.(jwt.MapClaims)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, "Failed to parse token claims")
+			return
+		}
+		
+		// 2. Safely retrieve the username claim
+		username, ok := claims["username"].(string)
+		if !ok {
+			w.WriteHeader(http.StatusInternalServerError)
+			fmt.Fprint(w, "Username claim missing or invalid")
+			return
+		}
 
-		next.ServeHTTP(w, r)
+		
+		// 3. Store the trusted username in the request context
+		ctx := r.Context()
+		ctx = context.WithValue(ctx, userContextKey, username)
+		
+		// 4. Call the next handler with the modified request
+		next.ServeHTTP(w, r.WithContext(ctx))
+
 	})
 }
 
@@ -193,26 +224,41 @@ func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
 	type TodoItem struct {
 		Title      string `json:title`
 		Description string `json:description`
-		Username   string `json:"username"`
 	}
 
 	var item TodoItem
 	var user_id int
+
+	ctx := r.Context()
+	username, ok := ctx.Value(userContextKey).(string)
+	if !ok {
+		// This guards against a middleware failure or a request hitting this 
+		// handler without going through the protected middleware.
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "Error: User identity not found in request context.")
+		return
+	}
+
+
 	// Decode the JSON request body into the Credentials struct
 	err := json.NewDecoder(r.Body).Decode(&item)
 	if err != nil {
-		http.Error(w, "Invalid request payload", http.StatusBadRequest)
+		log.Printf("Invalid request payload %v", err)
+		http.Error(w, "Invalid request payload 2", http.StatusBadRequest)
 		return
 	}
 
 	fmt.Printf("%+v\n", item)
 	
-	err = app.db.QueryRow(`SELECT id FROM users where username = ?`, item.Username).Scan(&user_id)
+	err = app.db.QueryRow(`SELECT id FROM users where username = ?`, username).Scan(&user_id)
 
 	if err != nil {
-		log.Print("Tried to get user id for user %w with error %w", item.Username, err)
+		// Handle case where username exists in JWT but not in DB (shouldn't happen)
+		log.Printf("Failed to get user ID for user '%s': %v", username, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "User lookup error.")
+		return
 	}
-
 	// 2. Define the SQL INSERT statement
 	// Assuming your users table has a column for 'is_admin' or 'role'
 	sqlStmt := `INSERT INTO todo_items (title, description, created_by) VALUES (?, ?, ?)`
@@ -222,6 +268,8 @@ func (app *App) handleInsert(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// This is a critical step; a duplicate key error usually means the user already exists.
 		log.Print("Failed to insert message user %w: %w", item.Title, err)
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, "Database error during insert.")
 		return
 	}
 
