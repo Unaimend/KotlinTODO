@@ -10,7 +10,7 @@ fi
 # Assign arguments to variables for clarity
 USERNAME="$1"
 PASSWORD="$2"
-ENDPOINT="http://localhost:8443/signup"
+ENDPOINT="http://localhost:8080/signup"
 
 echo "Attempting to sign up user: ${USERNAME}"
 

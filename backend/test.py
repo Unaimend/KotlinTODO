@@ -4,8 +4,8 @@ import sys
 
 # --- Configuration ---
 # Set protocol to HTTP, keep port 8443
-LOGIN_URL = "http://localhost:8443/login"
-PROTECTED_URL = "http://localhost:8443/protected"
+LOGIN_URL = "http://localhost:8080/login"
+PROTECTED_URL = "http://localhost:8080/protected"
 
 # Hardcoded credentials are removed, as we will use command-line arguments
 

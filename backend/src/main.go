@@ -82,8 +82,6 @@ func main() {
 	if count == 0 {
 		log.Println("No admin found. Creating initial admin...")
 
-		// **IMPORTANT:** Use a secure method to get the credentials.
-		// DO NOT hardcode them in production. Use environment variables.
 		defaultAdminUser, adminNamePresent := os.LookupEnv("ADMIN_USER")
 		defaultAdminPass, adminPassPresent := os.LookupEnv("ADMIN_PASS")
 
@@ -109,7 +107,7 @@ func main() {
 	router.Handle("/protected", app.Protected(prt))
 
 	fmt.Println("Starting the server")
-	err = http.ListenAndServe("localhost:8443", router)
+	err = http.ListenAndServe(":8080", router)
 	if err != nil {
 		fmt.Println("Could not start the server", err)
 	}

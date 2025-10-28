@@ -54,11 +54,11 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	_, err = app.db.Exec(sqlStmt, username, false, hashedPassword)
 	if err != nil {
 		// This is a critical step; a duplicate key error usually means the user already exists.
-		log.Print("failed to insert user %v: %w", username, err)
+		log.Print("failed to insert user %w: %w", username, err)
 		return
 	}
 
-	log.Println("✅ User %v was created", username)
+	log.Println("✅ User %w was created", username)
 	return
 }
 
