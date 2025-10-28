@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
 	"log"
-	"strings"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -17,8 +17,8 @@ type User struct {
 	// maps to which struct field.
 
 	//ID        int    `json:"id"`
-	Username  string `json:"username"`
-	Password  string `json:"password"`
+	Username string `json:"username"`
+	Password string `json:"password"`
 	//Email     string `json:"email"`
 	//FirstName string `json:"first_name,omitempty"` // omitempty means it can be missing
 	//LastName  string `json:"last_name,omitempty"`
@@ -87,34 +87,40 @@ func (app *App) LoginHandler(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (app *App) ProtectedHandler(w http.ResponseWriter, r *http.Request) {
-  w.Header().Set("Content-Type", "application/json")
-  tokenString := r.Header.Get("Authorization")
-  if tokenString == "" {
-    w.WriteHeader(http.StatusUnauthorized)
-    fmt.Fprint(w, "Missing authorization header")
-    return
-  }
+func (app *App) Protected(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		tokenString := r.Header.Get("Authorization")
+		if tokenString == "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "Missing authorization header")
+			return
+		}
 
-	const bearerPrefix = "Bearer "
-	if !strings.HasPrefix(tokenString, bearerPrefix) {
-	    w.WriteHeader(http.StatusUnauthorized)
-	    fmt.Fprint(w, "Invalid Authorization header format")
-	    return
-	}
-	tokenString = tokenString[len(bearerPrefix):]
+		const bearerPrefix = "Bearer "
+		if !strings.HasPrefix(tokenString, bearerPrefix) {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "Invalid Authorization header format")
+			return
+		}
+		tokenString = tokenString[len(bearerPrefix):]
 
-  
-  _, err := app.verifyToken(tokenString)
-  if err != nil {
-    w.WriteHeader(http.StatusUnauthorized)
-    fmt.Fprint(w, "Invalid token")
-    return
-  }
-  
-  fmt.Fprint(w, "Welcome to the the protected area")
-  
+		_, err := app.verifyToken(tokenString)
+		if err != nil {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "Invalid token")
+			return
+		}
+
+		fmt.Fprint(w, "Welcome to the the protected area")
+		next.ServeHTTP(w, r)
+	})
 }
+
+func  handleProtected(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprintln(w, "Welcome to the protected API!")
+}
+
 
 func main() {
 	fmt.Println("Hello World")
@@ -125,18 +131,19 @@ func main() {
 		log.Fatal("SECRET_KEY env variable not set")
 	}
 
-  router := http.NewServeMux()
+	router := http.NewServeMux()
 
 	app := &App{secretKey: jwt_key}
-  
-  router.HandleFunc("/login", app.LoginHandler)
-  router.HandleFunc("/protected", app.ProtectedHandler)
-  
-  fmt.Println("Starting the server")
-  err := http.ListenAndServe("localhost:8443", router)
-  if err != nil {
-    fmt.Println("Could not start the server", err)
-  }
 
+
+	prt := http.HandlerFunc(handleProtected)
+	router.HandleFunc("/login", app.LoginHandler)
+	router.Handle("/protected", app.Protected(prt))
+
+	fmt.Println("Starting the server")
+	err := http.ListenAndServe("localhost:8443", router)
+	if err != nil {
+		fmt.Println("Could not start the server", err)
+	}
 
 }
