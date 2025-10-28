@@ -14,6 +14,7 @@ fun eprintln(message: Any?) = System.err.println(message)
 enum class ApiEndpoint(val url: String) {
     SIGN_UP("http://localhost:8080/signup"),
     INSERT("http://localhost:8080/insert"),
+    LIST("http://localhost:8080/list"),
 }
 
 class TodoList {
@@ -75,6 +76,7 @@ class TodoList {
             else -> eprintln("Error during user creation")
         }
     }
+
     fun insertDataWithAuth(): String? {
 
         println("Insert title")
@@ -113,6 +115,30 @@ class TodoList {
             null
         }
     }
+
+    fun listItems() {
+        val client = HttpClient.newHttpClient()
+
+        val request = HttpRequest.newBuilder()
+            .uri(URI.create(ApiEndpoint.LIST.url))
+            // 1. Set the Content-Type header
+            .header("Content-Type", "application/json")
+            // 2. Set the Authorization header (the key difference)
+            .header("Authorization", "Bearer $currentToken")
+            .GET()
+            .build()
+
+        try {
+            val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+            if (response.statusCode() in 200..299) {
+                println(response.body())
+            } else {
+                eprintln("Could not list items")
+            }
+        } catch (e: Exception) {
+            println("Request error: ${e.message}")
+        }
+    }
 }
 
 fun main() {
@@ -145,11 +171,12 @@ fun main() {
 
     var insertNewMessage: Int? = 0
     while (true) {
-        println("Do you want to: \n 1) Insert a new message? \n 2) Quit?")
+        println("Do you want to: \n 1) Insert a new message? \n 2) List items \n 3) Quit?")
         insertNewMessage = readln().toIntOrNull() ?: 0
         when (insertNewMessage) {
             1 -> t.insertDataWithAuth()
-            2 -> {
+            2 -> t.listItems()
+            3 -> {
                 println("Have a nice day!"); System.exit(0)
             }
         }
