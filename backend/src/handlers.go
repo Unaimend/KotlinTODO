@@ -67,7 +67,9 @@ func (app *App) SignUpHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("✅ User %s was created", username)
-	// TODO Write a response
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, "User created")
+
 	return
 }
 
