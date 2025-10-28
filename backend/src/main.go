@@ -1,4 +1,5 @@
 package main
+// JWT adapted from https://medium.com/@cheickzida/golang-implementing-jwt-token-authentication-bba9bfd84d60
 import (
 	"database/sql"
 	"fmt"
@@ -65,7 +66,7 @@ func main() {
 	defer db.Close()
 
 	// Example: Create a table
-	sqlStmt := `CREATE TABLE IF NOT EXISTS users (id INTEGER NOT NULL PRIMARY KEY, username TEXTgUNIQUE, is_admin BOOLEAN, hash VARCHAR(60) );`
+	sqlStmt := `CREATE TABLE IF NOT EXISTS users (id INTEGER NOT NULL PRIMARY KEY, username TEXT UNIQUE, is_admin BOOLEAN, hash VARCHAR(60) );`
 	_, err = db.Exec(sqlStmt)
 	if err != nil {
 		log.Fatal(err)
